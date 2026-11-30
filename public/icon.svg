@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="egyptx-gold" x1="6" y1="10" x2="58" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" />
+      <stop offset="50%" stop-color="#EA7B0C" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+    <linearGradient id="egyptx-amber" x1="58" y1="12" x2="6" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB923C" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+  </defs>
+  <!-- Lower-left to upper-right sweeping under-stroke (split cleanly around diagonal) -->
+  <path
+    d="M4 53.5C13.5 53.5 21 47.5 26.8 39.5L22.5 34.8C17.6 42.2 11.4 47.2 4 47.8V53.5Z"
+    fill="url(#egyptx-amber)"
+  />
+  <path
+    d="M34.8 29.2C40.6 22.8 48.2 20.5 60 20.5V26.2C50.2 26.2 43.8 28.4 38.8 33.8L34.8 29.2Z"
+    fill="url(#egyptx-amber)"
+  />
+  <!-- Bold upper-left to lower-right primary sweeping X stroke -->
+  <path
+    d="M3 10.5H15.2C22.4 10.5 26.8 14.8 32 23.2L40.4 36.8C44.4 43.2 47.6 46.8 54.4 46.8H61V53.5H49.2C41.8 53.5 37.6 49.4 32.2 40.8L23.8 27.2C19.6 20.4 16.4 17.2 9.4 17.2H3V10.5Z"
+    fill="url(#egyptx-gold)"
+  />
+</svg>

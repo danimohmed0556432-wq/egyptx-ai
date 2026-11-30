@@ -10,6 +10,8 @@ import {
   generateSearchTerms,
   isValidWikipediaImage,
   getSmartCategoryFallback,
+  pickUniqueItineraryImage,
+  getCityCategorySafeFallback,
 } from '@/lib/planner-image-resolver';
 
 export {
@@ -62,7 +64,9 @@ export default function ActivityCard({ act, actIdx, dayIdx, cityName = 'Cairo' }
   const smartFallback = getSmartCategoryFallback(rawTitle, act.description || '');
 
   const preResolvedUrl =
-    act.imagePath && /^https?:\/\//i.test(act.imagePath) ? act.imagePath : null;
+    act.imagePath && (/^https?:\/\//i.test(act.imagePath) || act.imagePath.startsWith('/'))
+      ? act.imagePath
+      : null;
 
   const [imageUrl, setImageUrl] = useState<string>(preResolvedUrl || smartFallback);
   const [loading, setLoading] = useState<boolean>(!preResolvedUrl);
@@ -77,7 +81,13 @@ export default function ActivityCard({ act, actIdx, dayIdx, cityName = 'Cairo' }
 
     let isMounted = true;
     const searchQuery = (act.image_search_query || cleanEntityTitle(rawTitle) || cityName).trim();
-    const categoryFallbackUrl = getSmartCategoryFallback(rawTitle, act.description || '');
+    const categoryFallbackUrl = pickUniqueItineraryImage({
+      city: cityName,
+      category: act.type,
+      title: rawTitle,
+      description: act.description || '',
+      usedImages: new Set<string>(),
+    });
 
     const fetchVerifiedImage = async () => {
       try {
@@ -205,14 +215,21 @@ export default function ActivityCard({ act, actIdx, dayIdx, cityName = 'Cairo' }
                 className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-110"
                 onLoad={() => setLoading(false)}
                 onError={(e) => {
-                  const failsafeUrl =
-                    'https://images.unsplash.com/photo-1539768942893-daf53e448371?auto=format&fit=crop&w=800&q=80';
-                  if (e.currentTarget.src !== failsafeUrl) {
+                  const failsafeUrl = pickUniqueItineraryImage({
+                    city: cityName,
+                    category: act.type,
+                    title: displayName,
+                    description: act.description || '',
+                    usedImages: new Set<string>([imageUrl]),
+                  });
+                  if (e.currentTarget.src !== failsafeUrl && imageUrl !== failsafeUrl) {
                     e.currentTarget.src = failsafeUrl;
                     setImageUrl(failsafeUrl);
                   } else {
                     e.currentTarget.onerror = null;
-                    e.currentTarget.src = '/images/aswan.jpg';
+                    const citySafeFallback = getCityCategorySafeFallback(cityName, act.type, displayName);
+                    e.currentTarget.src = citySafeFallback;
+                    setImageUrl(citySafeFallback);
                   }
                   setLoading(false);
                 }}

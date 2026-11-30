@@ -40,8 +40,12 @@ export const metadata: Metadata = {
     "Discover Egypt. Experience History. Shape the Future. EgyptX AI is Egypt's National Smart Tourism Ecosystem powered by Artificial Intelligence.",
   manifest: "/manifest.json",
   icons: {
-    icon: "/images/logo/logo-dark.png",
-    apple: "/images/logo/logo-dark.png",
+    icon: [
+      { url: "/icon.svg?v=3", type: "image/svg+xml" },
+      { url: "/icon.png?v=3", type: "image/png" },
+    ],
+    shortcut: "/icon.svg?v=3",
+    apple: "/icon.png?v=3",
   },
   keywords: [
     "Egypt",
@@ -65,7 +69,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} ${amiri.variable} ${arefRuqaa.variable} ${cairo.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${amiri.variable} ${arefRuqaa.variable} ${cairo.variable} antialiased`}
     >
       <head>
         <script
@@ -102,7 +106,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="min-h-full flex flex-col bg-[#F7F3EB] text-[#1A1510] dark:bg-[#080705] dark:text-[#F5EFE6] transition-colors duration-200">
+      <body className="min-h-screen flex flex-col bg-[#F7F3EB] text-[#1A1510] dark:bg-[#080705] dark:text-[#F5EFE6] transition-colors duration-200">
         <Providers>
           {children}
         </Providers>

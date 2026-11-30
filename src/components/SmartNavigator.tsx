@@ -1,9 +1,15 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { motion } from 'framer-motion';
 import { useLanguage } from '@/context/LanguageContext';
+import {
+  FALLBACK_ANCHORS,
+  formatPreciseDistance,
+  isValidLatLng,
+  rankPlacesByDistance,
+} from '@/lib/geo-distance';
 import {
   Navigation,
   MapPin,
@@ -100,13 +106,18 @@ const QUICK_HOTELS = [
 
 export default function SmartNavigator() {
   const { t, locale } = useLanguage();
+  const isAr = (locale || 'en').toLowerCase().startsWith('ar');
   // Geolocation state
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [accuracyMeters, setAccuracyMeters] = useState<number | null>(null);
+  const [originSource, setOriginSource] = useState<'gps' | 'anchor' | null>(null);
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
+  const watchIdRef = useRef<number | null>(null);
 
   // Search state
   const [destination, setDestination] = useState('');
+  const [destinationCoords, setDestinationCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [selectedMode, setSelectedMode] = useState<'transit' | 'driving' | 'walking'>('transit');
   const [viewMode, setViewMode] = useState<'map' | 'text'>('map');
   const [activeStepIdx, setActiveStepIdx] = useState(0);
@@ -120,60 +131,109 @@ export default function SmartNavigator() {
     setActiveStepIdx(0);
   }, [selectedMode, navData]);
 
-  // Detect current GPS position
+  // Ranked nearby places computed strictly from Haversine meters
+  const nearbyRankedPlaces = useMemo(() => {
+    if (!coords || !isValidLatLng(coords)) return [];
+    return rankPlacesByDistance(coords);
+  }, [coords]);
+
+  const stopGpsWatch = () => {
+    if (
+      watchIdRef.current !== null &&
+      typeof navigator !== 'undefined' &&
+      navigator.geolocation
+    ) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+  };
+
+  // Detect & watch real high-accuracy device GPS position
   const detectLocation = () => {
-    if (!navigator.geolocation) {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeoError(t('navigator.geoUnsupported'));
       return;
     }
 
+    stopGpsWatch();
     setGeoLoading(true);
     setGeoError(null);
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setCoords({
-          lat: position.coords.latitude,
-          lng: position.coords.longitude
-        });
-        setGeoLoading(false);
-      },
-      (err) => {
-        setGeoLoading(false);
-        switch (err.code) {
-          case err.PERMISSION_DENIED:
-            setGeoError(t('navigator.geoDenied'));
-            break;
-          case err.POSITION_UNAVAILABLE:
-            setGeoError(t('navigator.geoUnavailable'));
-            break;
-          case err.TIMEOUT:
-            setGeoError(t('navigator.geoTimeout'));
-            break;
-          default:
-            setGeoError(t('navigator.geoUnknown'));
-            break;
-        }
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 0
+    const handleSuccess = (position: GeolocationPosition) => {
+      const nextPoint = {
+        lat: position.coords.latitude,
+        lng: position.coords.longitude,
+      };
+      if (isValidLatLng(nextPoint)) {
+        setCoords(nextPoint);
+        setAccuracyMeters(
+          typeof position.coords.accuracy === 'number'
+            ? Math.round(position.coords.accuracy)
+            : null
+        );
+        setOriginSource('gps');
+        setGeoError(null);
       }
+      setGeoLoading(false);
+    };
+
+    const handleError = (err: GeolocationPositionError) => {
+      setGeoLoading(false);
+      switch (err.code) {
+        case err.PERMISSION_DENIED:
+          setGeoError(t('navigator.geoDenied'));
+          break;
+        case err.POSITION_UNAVAILABLE:
+          setGeoError(t('navigator.geoUnavailable'));
+          break;
+        case err.TIMEOUT:
+          setGeoError(t('navigator.geoTimeout'));
+          break;
+        default:
+          setGeoError(t('navigator.geoUnknown'));
+          break;
+      }
+    };
+
+    const geoOptions: PositionOptions = {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 0,
+    };
+
+    navigator.geolocation.getCurrentPosition(handleSuccess, handleError, geoOptions);
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      handleSuccess,
+      () => {},
+      geoOptions
     );
   };
 
-  // Auto-detect on mount
+  // Auto-detect on mount & cleanup watcher
   useEffect(() => {
     detectLocation();
+    return () => {
+      stopGpsWatch();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Handle route submission
-  const handleSearch = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!destination.trim()) return;
+  const selectFallbackAnchor = (anchor: (typeof FALLBACK_ANCHORS)[number]) => {
+    stopGpsWatch();
+    setCoords({ lat: anchor.lat, lng: anchor.lng });
+    setAccuracyMeters(null);
+    setOriginSource('anchor');
+    setGeoError(null);
+    setGeoLoading(false);
+  };
 
-    if (!coords) {
+  // Handle route submission (accepts optional pre-selected landmark name/coords)
+  const executeRouteSearch = async (
+    destText: string,
+    explicitDestCoords?: { lat: number; lng: number } | null
+  ) => {
+    if (!destText.trim()) return;
+    if (!coords || !isValidLatLng(coords)) {
       setErrorMsg(t('navigator.gpsRequired'));
       return;
     }
@@ -187,9 +247,12 @@ export default function SmartNavigator() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           origin: coords,
-          destination: destination.trim(),
-          language: locale || 'en'
-        })
+          destination: destText.trim(),
+          ...(explicitDestCoords && isValidLatLng(explicitDestCoords)
+            ? { destinationCoords: explicitDestCoords }
+            : {}),
+          language: locale || 'en',
+        }),
       });
 
       const data = await res.json();
@@ -206,11 +269,21 @@ export default function SmartNavigator() {
     }
   };
 
-  // Build direct navigation URL with active mode
+  const handleSearch = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    await executeRouteSearch(destination, destinationCoords);
+  };
+
+  // Build direct navigation URL with exact lat,lng when known
   const getActiveGoogleMapsUrl = () => {
     if (!coords || !destination.trim()) return '#';
     const modeParam = selectedMode === 'driving' ? 'driving' : selectedMode === 'walking' ? 'walking' : 'transit';
-    return `https://www.google.com/maps/dir/?api=1&origin=${coords.lat},${coords.lng}&destination=${encodeURIComponent(destination.trim())}&travelmode=${modeParam}`;
+    const exactDest = navData?.modes[selectedMode]?.destinationCoords || destinationCoords;
+    const destQuery =
+      exactDest && isValidLatLng(exactDest)
+        ? `${exactDest.lat},${exactDest.lng}`
+        : destination.trim();
+    return `https://www.google.com/maps/dir/?api=1&origin=${coords.lat},${coords.lng}&destination=${encodeURIComponent(destQuery)}&travelmode=${modeParam}`;
   };
 
   const activeModeData = navData?.modes[selectedMode];
@@ -237,40 +310,76 @@ export default function SmartNavigator() {
         <div className="absolute top-0 right-0 w-80 h-80 bg-[#1B6B93]/5 dark:bg-[#1B6B93]/15 rounded-full blur-[100px] pointer-events-none" />
         <div className="absolute -bottom-10 left-0 w-80 h-80 bg-[#D4AF37]/5 dark:bg-[#D4AF37]/10 rounded-full blur-[100px] pointer-events-none" />
 
-        {/* 1. Geolocation Status Bar */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-gray-50 dark:bg-[#131A2A] border border-gray-200 dark:border-white/5 mb-6">
-          <div className="flex items-center gap-3">
-            <div className={`p-2 rounded-xl ${coords ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'}`}>
-              <MapPin className="w-4 h-4" />
+        {/* 1. Geolocation Status Bar + Landmark Anchor Selector */}
+        <div className="relative z-10 p-3.5 rounded-2xl bg-gray-50 dark:bg-[#131A2A] border border-gray-200 dark:border-white/5 mb-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className={`p-2 rounded-xl ${coords ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'}`}>
+                <MapPin className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-[11px] font-mono uppercase tracking-wider text-gray-500 dark:text-slate-400">{t('navigator.currentPosition')}</p>
+                {geoLoading && !coords ? (
+                  <p className="text-xs text-amber-600 dark:text-amber-300 flex items-center gap-1.5 font-medium">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    {t('navigator.acquiringGps')}
+                  </p>
+                ) : coords ? (
+                  <p className="text-xs text-emerald-600 dark:text-emerald-400 font-mono font-medium">
+                    {coords.lat.toFixed(5)}° N, {coords.lng.toFixed(5)}° E (
+                    {originSource === 'anchor'
+                      ? isAr
+                        ? 'نقطة مرجعية مختارة'
+                        : 'Landmark Anchor'
+                      : `${t('navigator.gpsVerified')}${accuracyMeters ? ` ±${accuracyMeters} m` : ''}`}
+                    )
+                  </p>
+                ) : (
+                  <p className="text-xs text-rose-500 dark:text-rose-400 font-medium">
+                    {geoError || t('navigator.gpsNotDetected')}
+                  </p>
+                )}
+              </div>
             </div>
-            <div>
-              <p className="text-[11px] font-mono uppercase tracking-wider text-gray-500 dark:text-slate-400">{t('navigator.currentPosition')}</p>
-              {geoLoading ? (
-                <p className="text-xs text-amber-600 dark:text-amber-300 flex items-center gap-1.5 font-medium">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  {t('navigator.acquiringGps')}
-                </p>
-              ) : coords ? (
-                <p className="text-xs text-emerald-600 dark:text-emerald-400 font-mono font-medium">
-                  {coords.lat.toFixed(5)}° N, {coords.lng.toFixed(5)}° E ({t('navigator.gpsVerified')})
-                </p>
-              ) : (
-                <p className="text-xs text-rose-500 dark:text-rose-400 font-medium">
-                  {geoError || t('navigator.gpsNotDetected')}
-                </p>
-              )}
-            </div>
+
+            <button
+              type="button"
+              onClick={detectLocation}
+              disabled={geoLoading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-white/5 hover:bg-gray-100 dark:hover:bg-white/10 border border-gray-200 dark:border-white/10 text-gray-700 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 shadow-sm dark:shadow-none"
+            >
+              <LocateFixed className={`w-3.5 h-3.5 text-[#D4AF37] ${geoLoading ? 'animate-spin' : ''}`} />
+              <span>{coords ? t('navigator.refreshGps') : t('navigator.enableGps')}</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={detectLocation}
-            disabled={geoLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-white/5 hover:bg-gray-100 dark:hover:bg-white/10 border border-gray-200 dark:border-white/10 text-gray-700 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 shadow-sm dark:shadow-none"
-          >
-            <LocateFixed className={`w-3.5 h-3.5 text-[#D4AF37] ${geoLoading ? 'animate-spin' : ''}`} />
-            <span>{coords ? t('navigator.refreshGps') : t('navigator.enableGps')}</span>
-          </button>
+          {(!coords || geoError || originSource === 'anchor') && (
+            <div className="pt-2.5 border-t border-gray-200/80 dark:border-white/10">
+              <p className="text-[11px] font-medium text-gray-600 dark:text-slate-400 mb-2">
+                {isAr
+                  ? 'إذا تعذر تحديد GPS، اختر نقطة انطلاق مرجعية موثقة:'
+                  : 'Or anchor distance calculations from a verified Egyptian landmark:'}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {FALLBACK_ANCHORS.map((anchor) => (
+                  <button
+                    key={anchor.id}
+                    type="button"
+                    onClick={() => selectFallbackAnchor(anchor)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      originSource === 'anchor' &&
+                      coords?.lat === anchor.lat &&
+                      coords?.lng === anchor.lng
+                        ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#8A661C] dark:text-[#F5E6B8]'
+                        : 'bg-white dark:bg-white/5 border-gray-200 dark:border-white/10 text-gray-700 dark:text-slate-300 hover:border-[#D4AF37]/50'
+                    }`}
+                  >
+                    {isAr ? anchor.labelAr : anchor.labelEn}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 2. Search Form */}
@@ -287,7 +396,10 @@ export default function SmartNavigator() {
                 type="text"
                 required
                 value={destination}
-                onChange={(e) => setDestination(e.target.value)}
+                onChange={(e) => {
+                  setDestination(e.target.value);
+                  setDestinationCoords(null);
+                }}
                 placeholder={t('navigator.destPlaceholder')}
                 className="w-full pl-11 pr-32 py-3.5 rounded-2xl bg-gray-50 dark:bg-[#131A2A] border border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-slate-500 text-sm focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all shadow-inner"
               />
@@ -324,6 +436,7 @@ export default function SmartNavigator() {
                   type="button"
                   onClick={() => {
                     setDestination(hotel);
+                    setDestinationCoords(null);
                   }}
                   className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors border ${
                     destination === hotel
@@ -337,6 +450,68 @@ export default function SmartNavigator() {
             </div>
           </div>
         </form>
+
+        {/* Nearby Landmarks & Hotels Ranked by Exact Haversine GPS Distance */}
+        {coords && nearbyRankedPlaces.length > 0 && (
+          <div className="relative z-10 mb-6 p-4 rounded-2xl bg-gray-50/90 dark:bg-[#131A2A]/90 border border-gray-200 dark:border-white/10 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#8A661C] dark:text-[#E2CB85] flex items-center gap-1.5 font-mono">
+                <Compass className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>
+                  {isAr
+                    ? 'الأقرب لموقعك الفعلي (حساب Haversine الدقيق)'
+                    : 'Nearest Landmarks & Hotels (Exact GPS Haversine Ranking)'}
+                </span>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {nearbyRankedPlaces.slice(0, 6).map((place) => {
+                const placeLabel = isAr ? place.nameAr : place.nameEn;
+                const mapsHref = `https://www.google.com/maps/dir/?api=1&origin=${coords.lat},${coords.lng}&destination=${place.lat},${place.lng}`;
+                return (
+                  <div
+                    key={place.id}
+                    className="p-3 rounded-xl bg-white dark:bg-[#0B0F19] border border-gray-200 dark:border-white/10 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-gray-900 dark:text-white truncate">
+                        {placeLabel}
+                      </p>
+                      <p className="text-[11px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                        {formatPreciseDistance(place.distanceMeters, locale)}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetCoords = { lat: place.lat, lng: place.lng };
+                          setDestination(place.nameEn);
+                          setDestinationCoords(targetCoords);
+                          executeRouteSearch(place.nameEn, targetCoords);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#D4AF37]/20 hover:bg-[#D4AF37]/30 border border-[#D4AF37]/40 text-[11px] font-bold text-[#8A661C] dark:text-[#F5E6B8] cursor-pointer transition-colors"
+                      >
+                        {isAr ? 'توجيه' : 'Route'}
+                      </button>
+                      <a
+                        href={mapsHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={isAr ? 'فتح في خرائط جوجل' : 'Open in Google Maps'}
+                        className="p-1.5 rounded-lg bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10 border border-gray-200 dark:border-white/10 text-gray-700 dark:text-slate-300"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Error notification banner */}
         {errorMsg && (

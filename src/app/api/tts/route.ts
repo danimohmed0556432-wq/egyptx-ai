@@ -18,11 +18,17 @@ const VOICE_MAP: Record<string, string> = {
   'yoZ06aMxZJJ28mfd3POQ': 'TX3LPaxmHKxFdv7VOQHJ',
   'TX3LPaxmHKxFdv7VOQHJ': 'TX3LPaxmHKxFdv7VOQHJ',
 
-  // Egyptian (Ahmed)
-  egyptian: 'ihycSANIrpHfhWoaq1g3',
-  ahmed: 'ihycSANIrpHfhWoaq1g3',
-  'Jez3JdhBInQTvlAvDOWR': 'ihycSANIrpHfhWoaq1g3',
-  'ihycSANIrpHfhWoaq1g3': 'ihycSANIrpHfhWoaq1g3',
+  // Egyptian (Ahmed — Antoni warm male ElevenLabs voice)
+  egyptian: 'ErXwobaYiN019PkySvjV',
+  ahmed: 'ErXwobaYiN019PkySvjV',
+  'Jez3JdhBInQTvlAvDOWR': 'ErXwobaYiN019PkySvjV',
+  'ErXwobaYiN019PkySvjV': 'ErXwobaYiN019PkySvjV',
+
+  // Kids Storybook Narrator (exclusive Kids Mode ElevenLabs voice)
+  storyteller: 'IR4Yywb88oVWHqzWLjAs',
+  storybook: 'IR4Yywb88oVWHqzWLjAs',
+  kids: 'IR4Yywb88oVWHqzWLjAs',
+  'IR4Yywb88oVWHqzWLjAs': 'IR4Yywb88oVWHqzWLjAs',
 };
 
 /**
@@ -114,21 +120,37 @@ function audioResponse(buf: ArrayBuffer) {
   });
 }
 
-async function tryElevenLabs(text: string, voiceId: string): Promise<ArrayBuffer | null> {
+async function tryElevenLabs(
+  text: string,
+  voiceId: string,
+  voiceSettings?: { stability?: number; similarity_boost?: number; style?: number; use_speaker_boost?: boolean }
+): Promise<ArrayBuffer | null> {
   const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
   if (!apiKey) return null;
   try {
+    const stability = typeof voiceSettings?.stability === 'number' ? voiceSettings.stability : 0.5;
+    const similarityBoost =
+      typeof voiceSettings?.similarity_boost === 'number' ? voiceSettings.similarity_boost : 0.85;
+    const style = typeof voiceSettings?.style === 'number' ? voiceSettings.style : 0.0;
+    const useSpeakerBoost =
+      typeof voiceSettings?.use_speaker_boost === 'boolean' ? voiceSettings.use_speaker_boost : true;
+
     const response = await fetch(
       `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream?optimize_streaming_latency=3`,
       {
         method: 'POST',
         headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
         body: JSON.stringify({
-          text: text.slice(0, 500),
+          text: text.slice(0, 1000),
           model_id: 'eleven_multilingual_v2',
-          voice_settings: { stability: 0.5, similarity_boost: 0.85, style: 0.0, use_speaker_boost: true },
+          voice_settings: {
+            stability,
+            similarity_boost: similarityBoost,
+            style,
+            use_speaker_boost: useSpeakerBoost,
+          },
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(10000),
       }
     );
     if (!response.ok) return null;
@@ -182,9 +204,16 @@ function splitForGoogle(text: string): string[] {
   return chunks.slice(0, 6);
 }
 
-async function tryGoogleTTS(text: string): Promise<ArrayBuffer | null> {
+function resolveGoogleTtsLang(text: string, locale?: string): string {
+  const base = String(locale || '').trim().toLowerCase().split(/[-_]/)[0];
+  if (base === 'zh') return 'zh-CN';
+  if (['ar', 'en', 'fr', 'de', 'it', 'es', 'ja', 'ru'].includes(base)) return base;
+  return /[\u0600-\u06FF]/.test(text) ? 'ar' : 'en';
+}
+
+async function tryGoogleTTS(text: string, locale?: string): Promise<ArrayBuffer | null> {
   try {
-    const lang = /[\u0600-\u06FF]/.test(text) ? 'ar' : 'en';
+    const lang = resolveGoogleTtsLang(text, locale);
     const buffers: Uint8Array[] = [];
     for (const chunk of splitForGoogle(text)) {
       const res = await fetch(
@@ -210,23 +239,24 @@ async function tryGoogleTTS(text: string): Promise<ArrayBuffer | null> {
 
 export async function POST(req: NextRequest) {
   try {
-    const { text, voiceId } = await req.json();
+    const { text, voiceId, locale, language, voiceSettings } = await req.json();
 
     if (!text) {
       return NextResponse.json({ error: 'No text provided' }, { status: 400 });
     }
 
+    const activeLocale = String(locale || language || '').trim();
     const resolvedVoiceId =
       VOICE_MAP[voiceId] ||
-      (typeof voiceId === 'string' && voiceId.length > 15 ? voiceId : VOICE_MAP['ihycSANIrpHfhWoaq1g3']);
+      (typeof voiceId === 'string' && voiceId.length > 15 ? voiceId : VOICE_MAP.egyptian);
 
     const phoneticPayload = optimizeArabicEgyptianTTS(text);
 
     // 1. ElevenLabs -> 2. OpenAI TTS -> 3. Google Translate TTS (always available)
     const audio =
-      (await tryElevenLabs(phoneticPayload, resolvedVoiceId)) ||
+      (await tryElevenLabs(phoneticPayload, resolvedVoiceId, voiceSettings)) ||
       (await tryOpenAITTS(String(text), String(voiceId))) ||
-      (await tryGoogleTTS(String(text)));
+      (await tryGoogleTTS(String(text), activeLocale));
 
     if (audio) return audioResponse(audio);
 

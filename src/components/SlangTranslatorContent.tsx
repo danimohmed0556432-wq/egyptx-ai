@@ -53,7 +53,7 @@ interface VoiceOption {
 
 // 100% Valid & Verified Voice IDs (Including Native Egyptian Voice)
 const VOICE_OPTIONS: VoiceOption[] = [
-  { id: 'Jez3JdhBInQTvlAvDOWR', label: 'Egyptian Voice (Ahmed)', name: 'Ahmed' },
+  { id: 'ErXwobaYiN019PkySvjV', label: 'Egyptian Voice (Ahmed)', name: 'Ahmed' },
   { id: 'EXAVITQu4vr4xnSDxMaL', label: 'Female Voice (Sarah)', name: 'Sarah' },
   { id: 'pNInz6obpgDQGcFmaJgB', label: 'Male Voice (Adam)', name: 'Adam' },
   { id: 'TX3LPaxmHKxFdv7VOQHJ', label: 'Youth Voice (Liam)', name: 'Liam' },
@@ -796,7 +796,7 @@ export default function SlangTranslatorContent() {
                     setSelectedVoiceId(v.id);
                     stop();
                   }}
-                  className={`px-3 py-1 rounded-full text-xs font-medium transition-all duration-200 border flex items-center gap-1.5 cursor-pointer whitespace-nowrap drop-shadow-lg ${active
+                  className={`px-3 py-1 rounded-full text-xs font-medium transition-all duration-200 border flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 drop-shadow-lg ${active
                       ? 'bg-[#C9A84C]/30 border-[#C9A84C] text-[#E2CB85] shadow-[0_0_12px_rgba(201,168,76,0.3)] font-semibold'
                       : 'bg-black/30 border-white/10 text-white/80 hover:text-white hover:border-[#C9A84C]/40 hover:bg-black/50'
                     }`}

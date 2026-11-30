@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createUniversalChatCompletion } from '@/lib/ai-client';
-import { resolveEgyptianLandmarkImage } from '@/lib/egypt-image-pipeline';
+import { pickUniqueItineraryImage } from '@/lib/planner-image-resolver';
 import { buildJsonLanguageInstruction, normalizeLocale } from '@/lib/i18n-ai';
 
 export async function POST(req: Request) {
@@ -142,6 +142,16 @@ ${buildJsonLanguageInstruction(targetLocale)}
 
     const city = data.city || existingDayCity || 'Cairo';
     const usedImageUrls = new Set<string>();
+    if (Array.isArray(existingItinerary)) {
+      for (const otherDay of existingItinerary) {
+        if (Number(otherDay?.day) === Number(dayNumber)) continue;
+        for (const act of otherDay?.activities || []) {
+          if (typeof act?.imagePath === 'string' && act.imagePath) {
+            usedImageUrls.add(act.imagePath);
+          }
+        }
+      }
+    }
     const resolvedActivities = [];
 
     for (const a of data.activities) {
@@ -149,11 +159,14 @@ ${buildJsonLanguageInstruction(targetLocale)}
       const exactLandmarkName = String(
         a.exact_landmark_name || a.image_search_query || title
       ).trim();
-      const resolvedImg = await resolveEgyptianLandmarkImage(
-        exactLandmarkName,
+      const imageUrl = pickUniqueItineraryImage({
         city,
-        usedImageUrls
-      );
+        category: a.category || a.type || '',
+        title,
+        description: a.description || '',
+        exactLandmarkName,
+        usedImages: usedImageUrls,
+      });
       const costStr = String(
         a.estimated_cost_usd ||
           a.cost ||
@@ -167,7 +180,7 @@ ${buildJsonLanguageInstruction(targetLocale)}
         title,
         exact_landmark_name: exactLandmarkName,
         description: a.description || 'Enjoy this Egyptian cultural experience.',
-        imagePath: resolvedImg.url,
+        imagePath: imageUrl,
         image_search_query: exactLandmarkName,
         transport: a.transport_mode || a.transport || 'Private A/C Car',
         transport_mode: a.transport_mode || a.transport || 'Uber / Private A/C Car',

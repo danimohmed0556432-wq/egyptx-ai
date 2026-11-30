@@ -4,13 +4,18 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
-import { Camera, Upload, Loader2, Sparkles, AlertCircle, MapPin, ExternalLink, ArrowRight, Send, Phone, Square } from 'lucide-react';
+import { Camera, Upload, Loader2, Sparkles, AlertCircle, MapPin, ExternalLink, ArrowRight, Send, Phone, Square, Volume2, VolumeX } from 'lucide-react';
 import AIGuideVoiceCall from './AIGuideVoiceCall';
 import { useAuth } from '@/context/AuthContext';
 import { trackEvent } from '@/lib/analytics';
 import Link from 'next/link';
 import { stripEmojis } from '@/lib/strip-emojis';
-import { splitTextForBidiNumbers } from '@/lib/arabic-speech';
+import { splitTextForBidiNumbers, normalizeArabicNumbersForSpeech } from '@/lib/arabic-speech';
+import {
+  getBcp47ForLocale,
+  sanitizeTextForSpeech,
+  selectVoiceForLocale,
+} from '@/lib/guide-voice';
 
 export default function AIGuideContent() {
   const { t, locale } = useLanguage();
@@ -28,7 +33,53 @@ export default function AIGuideContent() {
   const [chatMessages, setChatMessages] = useState<{role: 'user'|'assistant', content: string}[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [isChatLoading, setIsChatLoading] = useState(false);
+  const [isSpeakingDesc, setIsSpeakingDesc] = useState(false);
   const chatAbortRef = useRef<AbortController | null>(null);
+
+  const stopDescSpeech = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
+    setIsSpeakingDesc(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {}
+      }
+    };
+  }, []);
+
+  const handleSpeakDescription = (rawText: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !rawText) return;
+    if (isSpeakingDesc) {
+      stopDescSpeech();
+      return;
+    }
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const activeLoc = locale || 'en';
+    const cleanText = sanitizeTextForSpeech(stripEmojis(rawText));
+    const spokenText = activeLoc.startsWith('ar')
+      ? normalizeArabicNumbersForSpeech(cleanText)
+      : cleanText;
+    const utterance = new SpeechSynthesisUtterance(spokenText);
+    utterance.lang = getBcp47ForLocale(activeLoc);
+    const matchedVoice = selectVoiceForLocale(synth, activeLoc);
+    if (matchedVoice) {
+      utterance.voice = matchedVoice;
+    }
+    utterance.rate = 0.98;
+    utterance.onend = () => setIsSpeakingDesc(false);
+    utterance.onerror = () => setIsSpeakingDesc(false);
+    setIsSpeakingDesc(true);
+    synth.speak(utterance);
+  };
 
   const handleStopChat = () => {
     if (chatAbortRef.current) {
@@ -77,7 +128,8 @@ export default function AIGuideContent() {
         body: JSON.stringify({
           messages: newMessages,
           context: result,
-          language: activeLanguage
+          language: activeLanguage,
+          locale: activeLanguage,
         })
       });
       if (!res.ok) throw new Error('Chat failed');
@@ -176,6 +228,7 @@ export default function AIGuideContent() {
 
   const handleIdentify = async () => {
     if (!selectedFile) return;
+    stopDescSpeech();
     setAnalyzing(true);
     setError(null);
     try {
@@ -188,7 +241,8 @@ export default function AIGuideContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           image: base64Img,
-          language: activeLanguage 
+          language: activeLanguage,
+          locale: activeLanguage,
         })
       });
       
@@ -357,7 +411,7 @@ export default function AIGuideContent() {
                   <div className="flex flex-col h-full">
                     <div className="mb-6 border-b border-gray-200 dark:border-white/10 pb-6">
                       <h2 className="text-3xl font-bold text-slate-900 dark:text-white mb-2">{result.identified_name}</h2>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className={`px-2 py-1 text-[10px] font-bold uppercase rounded-md border ${
                           result.confidence_level === 'high' ? 'bg-green-500/20 text-green-400 border-green-500/30' :
                           result.confidence_level === 'medium' ? 'bg-orange-500/20 text-orange-400 border-orange-500/30' :
@@ -365,6 +419,16 @@ export default function AIGuideContent() {
                         }`}>
                           {result.confidence_level} {t('aiGuide.confidenceSuffix')}
                         </span>
+                        {result.ai_description && (
+                          <button
+                            type="button"
+                            onClick={() => handleSpeakDescription(result.ai_description)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#C9A84C]/20 hover:bg-[#C9A84C]/35 border border-[#C9A84C]/40 text-xs font-bold text-[#8A661C] dark:text-[#E2CB85] transition-colors cursor-pointer"
+                          >
+                            {isSpeakingDesc ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                            <span>{isSpeakingDesc ? (locale === 'ar' ? 'إيقاف الصوت' : 'Stop Voice') : (locale === 'ar' ? 'استماع' : 'Listen')}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 

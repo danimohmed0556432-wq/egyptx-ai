@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createUniversalChatCompletion } from '@/lib/ai-client';
-import { resolveEgyptianLandmarkImage } from '@/lib/egypt-image-pipeline';
 import { buildJsonLanguageInstruction, normalizeLocale } from '@/lib/i18n-ai';
 import { buildLocalizedFallbackDay } from '@/lib/planner-fallback-i18n';
+import { pickUniqueItineraryImage } from '@/lib/planner-image-resolver';
 import { PlannerLocale } from '@/lib/planner-preferences';
 
 export async function POST(req: Request) {
@@ -291,6 +291,7 @@ ${routePreference ? `Route: ${routePreference}` : ''}`;
 
         const slicedDays = rawDays.slice(0, parsedDuration);
         const usedImageUrls = new Set<string>();
+        const usedTitles = new Set<string>();
 
         formattedData = [];
         for (let idx = 0; idx < slicedDays.length; idx += 1) {
@@ -300,16 +301,20 @@ ${routePreference ? `Route: ${routePreference}` : ''}`;
           const activities = Array.isArray(d.activities) ? d.activities : [];
           const resolvedActivities = [];
 
-          for (const a of activities) {
+          for (let actIdx = 0; actIdx < activities.length; actIdx += 1) {
+            const a = activities[actIdx];
             const title = a.title || a.name || 'Egyptian Landmark Experience';
             const exactLandmarkName = String(
               a.exact_landmark_name || a.image_search_query || title
             ).trim();
-            const resolvedImg = await resolveEgyptianLandmarkImage(
-              exactLandmarkName,
+            const imageUrl = pickUniqueItineraryImage({
               city,
-              usedImageUrls
-            );
+              category: a.category || a.type || '',
+              title,
+              description: a.description || '',
+              exactLandmarkName,
+              usedImages: usedImageUrls,
+            });
             const costStr = String(
               a.estimated_cost_usd ||
                 a.cost ||
@@ -319,7 +324,7 @@ ${routePreference ? `Route: ${routePreference}` : ''}`;
             const hasArabicLeak = (s?: string | null) =>
               targetLocale !== 'ar' && typeof s === 'string' && /[\u0600-\u06FF]/.test(s);
 
-            const localizedRef = buildLocalizedFallbackDay({
+            const localizedDay = buildLocalizedFallbackDay({
               dayNumber: Number(dayNum),
               rawCity: city,
               locale: targetLocale as PlannerLocale,
@@ -327,10 +332,21 @@ ${routePreference ? `Route: ${routePreference}` : ''}`;
               dailyRhythm,
               mobilityPace,
               commitments: commitmentsList,
-              imageUrls: [resolvedImg.url, resolvedImg.url, resolvedImg.url],
-            }).activities[0];
+              imageUrls: [imageUrl, imageUrl, imageUrl],
+            });
+            const localizedRef = localizedDay.activities[actIdx % localizedDay.activities.length];
 
-            const safeTitle = hasArabicLeak(title) ? localizedRef.title : title;
+            let safeTitle = hasArabicLeak(title) ? localizedRef.title : title;
+            const normalizedTitleKey = safeTitle.trim().toLowerCase();
+            if (usedTitles.has(normalizedTitleKey)) {
+              const unusedFallback = localizedDay.activities.find(
+                (fa) => !usedTitles.has(fa.title.trim().toLowerCase())
+              );
+              safeTitle = unusedFallback
+                ? unusedFallback.title
+                : `${safeTitle} (${city} • ${dayNum})`;
+            }
+            usedTitles.add(safeTitle.trim().toLowerCase());
             const safeDesc = hasArabicLeak(a.description)
               ? localizedRef.description
               : a.description || localizedRef.description;
@@ -358,7 +374,7 @@ ${routePreference ? `Route: ${routePreference}` : ''}`;
               exact_landmark_name: exactLandmarkName,
               description: safeDesc,
               type: safeType,
-              imagePath: resolvedImg.url,
+              imagePath: imageUrl,
               image_search_query: exactLandmarkName,
               transport: safeTransportMode,
               transport_mode: safeTransportMode,
@@ -392,29 +408,40 @@ ${routePreference ? `Route: ${routePreference}` : ''}`;
         .map((c: string) => c.trim())
         .filter(Boolean);
       const fallbackCities = selectedCities.length > 0 ? selectedCities : ['Cairo', 'Giza', 'Luxor', 'Aswan'];
+      const fallbackUsedImages = new Set<string>();
 
-      formattedData = await Promise.all(
-        Array.from({ length: parsedDuration }, async (_, i) => {
-          const city = fallbackCities[i % fallbackCities.length];
+      formattedData = Array.from({ length: parsedDuration }, (_, i) => {
+        const city = fallbackCities[i % fallbackCities.length];
+        const img1 = pickUniqueItineraryImage({
+          city,
+          category: 'historical',
+          title: `${city} Heritage Landmark`,
+          usedImages: fallbackUsedImages,
+        });
+        const img2 = pickUniqueItineraryImage({
+          city,
+          category: 'culture',
+          title: `${city} Museum & Culture`,
+          usedImages: fallbackUsedImages,
+        });
+        const img3 = pickUniqueItineraryImage({
+          city,
+          category: 'relaxation',
+          title: `${city} Evening Promenade`,
+          usedImages: fallbackUsedImages,
+        });
 
-          const [img1, img2, img3] = await Promise.all([
-            resolveEgyptianLandmarkImage(`${city} ancient temple landmark Egypt`, city),
-            resolveEgyptianLandmarkImage(`${city} museum heritage Egypt`, city),
-            resolveEgyptianLandmarkImage(`Nile River sunset ${city} Egypt`, city),
-          ]);
-
-          return buildLocalizedFallbackDay({
-            dayNumber: i + 1,
-            rawCity: city,
-            locale: targetLocale as PlannerLocale,
-            perDayBudget,
-            dailyRhythm,
-            mobilityPace,
-            commitments: commitmentsList,
-            imageUrls: [img1.url, img2.url, img3.url],
-          });
-        })
-      );
+        return buildLocalizedFallbackDay({
+          dayNumber: i + 1,
+          rawCity: city,
+          locale: targetLocale as PlannerLocale,
+          perDayBudget,
+          dailyRhythm,
+          mobilityPace,
+          commitments: commitmentsList,
+          imageUrls: [img1, img2, img3],
+        });
+      });
     }
 
     return NextResponse.json(formattedData);

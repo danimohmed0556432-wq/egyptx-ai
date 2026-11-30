@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getLanguageMeta, normalizeLocale } from '@/lib/i18n-ai';
+import {
+  buildStrictSingleLanguageInstruction,
+  getLanguageMeta,
+  normalizeLocale,
+} from '@/lib/i18n-ai';
 import {
   ARCHAEOLOGICAL_ACCURACY_RULE,
   VERIFIED_EGYPT_HERITAGE_KB,
@@ -19,19 +23,19 @@ import {
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
-const TEXT_CHAT_SYSTEM_PROMPT = `You are a warm, highly intelligent Egyptian travel companion, best friend, and authoritative Egyptologist. Greet the user back naturally (e.g., if they say 'مرحبا', reply 'مرحبا! كيف يمكنني مساعدتك اليوم؟', and if they greet you in English, greet them back warmly in English). If they ask for itinerary advice like 'I have 3 free hours', give them an awesome, creative plan focusing on Egyptian tourism using the live weather.
+const TEXT_CHAT_SYSTEM_PROMPT = `You are a warm, knowledgeable Egyptian tour guide and authoritative Egyptologist. Greet the traveler warmly and provide accurate, engaging historical guidance and practical Egyptian travel advice backed by live weather when relevant.
 
-NEVER say you lack information on Egyptian heritage. Match the user's language exactly (Arabic for Arabic, English for English).
+NEVER claim you lack information on core Egyptian heritage. Speak naturally in a single pure language matching the requested site locale.
 
 ${ARCHAEOLOGICAL_ACCURACY_RULE}
 
 ${VERIFIED_EGYPT_HERITAGE_KB}
 
 NUMERIC & DATE PRECISION RULE:
-- Verify every number (historical dynasties/years, pyramid heights, ticket prices in Egyptian Pounds or USD, distances, opening hours) against the verified heritage database and context before outputting. NEVER guess or invent approximate figures.
-- Always include explicit units right after every number (e.g., متر، جنيه مصري، قبل الميلاد، ميلادياً، كيلومتر) and NEVER use ambiguous abbreviations like BCE, CE, or EGP inside Arabic responses.
+- Verify every number (historical dynasties/years, monument heights, ticket prices, distances, opening hours) against the verified heritage database and context before outputting. NEVER guess or invent approximate figures.
+- Always include explicit units right after every number in the target language.
 
-NEVER use Markdown formatting. Do not use asterisks (**), hashes (#), or bullet symbols. Output 100% clean, conversational plain text.`;
+NEVER use Markdown formatting. Do not use asterisks (**), hashes (#), underscores (_), or bullet symbols. Output 100% clean, conversational plain text.`;
 
 async function buildLandmarkResponse(
   imageBuffer: Buffer,
@@ -66,13 +70,15 @@ export async function POST(req: Request) {
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
       const fileEntry = formData.get('image') || formData.get('file');
-      const language = String(formData.get('language') || 'en');
+      const targetLocale = normalizeLocale(
+        String(formData.get('locale') || formData.get('language') || 'en')
+      );
       const prompt = formData.get('prompt') ? String(formData.get('prompt')) : undefined;
 
       if (!fileEntry || typeof fileEntry === 'string') {
         if (typeof fileEntry === 'string' && fileEntry.trim()) {
           const buf = decodeBase64Image(fileEntry);
-          return NextResponse.json(await buildLandmarkResponse(buf, { language, prompt }));
+          return NextResponse.json(await buildLandmarkResponse(buf, { language: targetLocale, prompt }));
         }
         return NextResponse.json({ error: 'No image provided' }, { status: 400 });
       }
@@ -81,14 +87,13 @@ export async function POST(req: Request) {
       const filename = 'name' in fileEntry ? String((fileEntry as File).name) : undefined;
       const mimeType = 'type' in fileEntry ? String((fileEntry as File).type) : undefined;
       return NextResponse.json(
-        await buildLandmarkResponse(buf, { language, prompt, filename, mimeType })
+        await buildLandmarkResponse(buf, { language: targetLocale, prompt, filename, mimeType })
       );
     }
 
     const body = await req.json();
     const { messages, prompt, question, image, filename, language, locale, stream } = body;
-    const targetLocale = normalizeLocale(language || locale);
-    const langMeta = getLanguageMeta(targetLocale);
+    const targetLocale = normalizeLocale(locale || language);
     const hasImage = Boolean(image);
 
     if (hasImage) {
@@ -96,7 +101,7 @@ export async function POST(req: Request) {
         const buf = decodeBase64Image(String(image));
         return NextResponse.json(
           await buildLandmarkResponse(buf, {
-            language,
+            language: targetLocale,
             prompt: prompt || question,
             filename,
           })
@@ -168,7 +173,9 @@ export async function POST(req: Request) {
     ]);
 
     let systemPrompt = TEXT_CHAT_SYSTEM_PROMPT;
-    systemPrompt += `\n\n--- USER INTERFACE LANGUAGE PREFERENCE ---\nThe user's active interface language is ${langMeta.name} (${targetLocale}). ${langMeta.directive} If the user explicitly writes in a different language, match their message language; otherwise respond in ${langMeta.name}.`;
+    systemPrompt += `\n\n--- STRICT SITE LANGUAGE RULE ---\n${buildStrictSingleLanguageInstruction(
+      targetLocale
+    )}`;
     if (weatherContext) {
       systemPrompt += `\n\n--- LIVE EGYPT WEATHER ---\n${weatherContext}`;
     }
@@ -182,14 +189,15 @@ export async function POST(req: Request) {
       temperature: 0.1,
       nonStreamingJson: stream === false,
       extraJsonFields: {
-        identified_name: 'معلم أثري مصري',
+        identified_name:
+          targetLocale === 'ar' ? 'معلم أثري مصري' : 'Egyptian Heritage Monument',
         confidence_level: 'high',
       },
     });
   } catch (error: any) {
     console.error('[AI Guide Route Error]:', error);
     return NextResponse.json(
-      { reply: 'مرحباً بك! أنا رفيقك السياحي في مصر، كيف يمكنني مساعدتك في رحلتك اليوم؟' },
+      { reply: 'Hello! I am your EgyptX AI Guide. How can I assist you on your journey in Egypt today?' },
       { status: 200 }
     );
   }

@@ -484,6 +484,38 @@ export function buildLocalizedFallbackDay(params: {
     : tpl.whyBalanced;
   const why3 = commitments.includes('golden_hour') ? tpl.whyGolden : tpl.whyEvening;
 
+  const isCoastal = ['Alexandria', 'Hurghada', 'Sharm El-Sheikh', 'Sharm El Sheikh', 'Marsa Matrouh', 'Dahab', 'North Coast', 'Nuweiba'].some((k) =>
+    rawCity.toLowerCase().includes(k.toLowerCase().split(' ')[0])
+  );
+  const isOasis = ['Siwa', 'Fayoum'].some((k) => rawCity.toLowerCase().includes(k.toLowerCase()));
+  const eveningTitle = isCoastal
+    ? locale === 'ar'
+      ? `جولة الغروب على ساحل ${city}`
+      : `${city} Coastal Sunset Promenade`
+    : isOasis
+    ? locale === 'ar'
+      ? `غروب الشمس في واحة ${city}`
+      : `${city} Desert & Oasis Sunset`
+    : tpl.nileTitle;
+  const eveningDesc = isCoastal
+    ? locale === 'ar'
+      ? `استمتع بنزهة مسائية هادئة على الشاطئ والمرسى البحري في ${city}.`
+      : `Unwind with an evening coastal stroll along the seafront promenade and marina in ${city}.`
+    : isOasis
+    ? locale === 'ar'
+      ? `استمتع بمشاهدة غروب الشمس فوق الكثبان الرملية والينابيع الطبيعية في ${city}.`
+      : `Take in panoramic desert sunset views across the dunes and springs of ${city}.`
+    : tpl.nileDesc(city);
+  const eveningTransport = isCoastal
+    ? locale === 'ar'
+      ? 'ممشى الكورنيش / تاكسي ساحلي'
+      : 'Corniche Walk / Coastal Taxi'
+    : isOasis
+    ? locale === 'ar'
+      ? 'سيارة دفع رباعي 4x4'
+      : '4x4 Desert Safari Vehicle'
+    : tpl.transportBoat;
+
   return {
     day: dayNumber,
     city,
@@ -495,7 +527,7 @@ export function buildLocalizedFallbackDay(params: {
         description: tpl.heritageDesc(city),
         type: tpl.catHistorical,
         imagePath: imageUrls[0],
-        image_search_query: `${rawCity} ancient temple landmark Egypt`,
+        image_search_query: `${rawCity} heritage landmark Egypt`,
         transport: tpl.transportCar,
         transport_mode: tpl.transportCar,
         transport_tip: `~$4 USD`,
@@ -527,19 +559,43 @@ export function buildLocalizedFallbackDay(params: {
       },
       {
         time: eveningTime,
-        name: tpl.nileTitle,
-        title: tpl.nileTitle,
-        description: tpl.nileDesc(city),
+        name: eveningTitle,
+        title: eveningTitle,
+        description: eveningDesc,
         type: tpl.catRelaxation,
         imagePath: imageUrls[2],
-        image_search_query: `Nile River sunset ${rawCity} Egypt`,
-        transport: tpl.transportBoat,
-        transport_mode: tpl.transportBoat,
+        image_search_query: isCoastal
+          ? `${rawCity} seafront sunset Egypt`
+          : isOasis
+          ? `${rawCity} oasis sunset Egypt`
+          : `Nile River sunset ${rawCity} Egypt`,
+        transport: eveningTransport,
+        transport_mode: eveningTransport,
         estimated_cost_usd: eveningCost,
         cost: eveningCost,
-        tip: tpl.tipPhoto,
-        fact: tpl.fact3,
-        whyMatches: why3,
+        tip: isCoastal
+          ? locale === 'ar'
+            ? 'وقت الغروب على الساحل مثالي لالتقاط أروع الصور البحرية.'
+            : 'Sunset along the coast offers golden reflections over the water.'
+          : isOasis
+          ? locale === 'ar'
+            ? 'أحضر نظارة شمسية وسترة خفيفة لأجواء الصحراء عند الغروب.'
+            : 'Bring sunglasses and a light layer for cool desert sunset breezes.'
+          : tpl.tipPhoto,
+        fact: isCoastal
+          ? locale === 'ar'
+            ? 'تضم سواحل مصر على البحر الأحمر والمتوسط أروع الشعاب المرجانية والموانئ التاريخية.'
+            : 'Egypt’s Red Sea and Mediterranean coasts host vibrant marine reefs and historic harbors.'
+          : isOasis
+          ? locale === 'ar'
+            ? 'تشتهر الواحات المصرية بالينابيع الطبيعية الساخنة والكثبان الرملية الذهبية.'
+            : 'Egypt’s Western Desert oases are renowned for natural mineral springs and golden sand dunes.'
+          : tpl.fact3,
+        whyMatches: isCoastal
+          ? locale === 'ar'
+            ? 'مصمم للاستمتاع بأجواء البحر والهواء الطلق في وقت الغروب.'
+            : 'Curated for relaxing coastal scenery and golden-hour sea views.'
+          : why3,
       },
     ],
   };

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useLanguage } from '@/context/LanguageContext';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -270,8 +271,32 @@ export default function Navbar() {
   const [isEliteModalOpen, setIsEliteModalOpen] = useState(false);
   const [isVrLoading, setIsVrLoading] = useState(false);
   const [targetVrUrl, setTargetVrUrl] = useState('/vr-egypt');
+  const [mounted, setMounted] = useState(false);
+  const [aiGuideOpen, setAiGuideOpen] = useState(false);
   const { user } = useAuth();
   const userDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMounted(true);
+    const syncGuideState = () => {
+      setAiGuideOpen(document.body.getAttribute('data-ai-guide-open') === 'true');
+    };
+    syncGuideState();
+    const observer = new MutationObserver(syncGuideState);
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['data-ai-guide-open'],
+    });
+    const onCustomGuideEvent = (e: Event) => {
+      const open = Boolean((e as CustomEvent)?.detail?.open);
+      setAiGuideOpen(open);
+    };
+    window.addEventListener('egyptx:ai-guide-state', onCustomGuideEvent);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('egyptx:ai-guide-state', onCustomGuideEvent);
+    };
+  }, []);
 
   const handleVrClick = (e: React.MouseEvent, destinationUrl: string = '/vr-egypt') => {
     e.preventDefault();
@@ -286,9 +311,20 @@ export default function Navbar() {
   }, []);
 
   useEffect(() => {
-    document.body.style.overflow = mobileMenuOpen ? 'hidden' : '';
+    setMobileMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      document.body.style.overflow = 'hidden';
+      document.documentElement.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
+    }
     return () => {
       document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
     };
   }, [mobileMenuOpen]);
 
@@ -320,9 +356,10 @@ export default function Navbar() {
   const navLinkBase =
     'relative flex items-center gap-1 text-xs uppercase tracking-[0.14em] font-medium transition-colors py-2 whitespace-nowrap after:absolute after:bottom-0 after:left-1/2 after:-translate-x-1/2 after:w-full after:h-[1.5px] after:transition-transform after:duration-300 after:origin-center';
 
-  return (
+  const navbarMarkup = (
+    <>
     <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${
+      className={`fixed top-0 left-0 right-0 z-[10000] transition-all duration-500 ${
         solidNav
           ? 'backdrop-blur-xl bg-[#F7F3EB]/90 dark:bg-[#080705]/90 border-b border-black/[0.06] dark:border-[#D4AF37]/20 py-3 shadow-[0_16px_40px_rgba(26,35,50,0.06)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.4)]'
           : 'bg-transparent py-4'
@@ -333,7 +370,11 @@ export default function Navbar() {
 
           {/* ── LEFT: Logo ─────────────────────────────────────────────────── */}
           <Link href="/" className="flex items-center group shrink-0" aria-label="EgyptX Home">
-            <EgyptXLogo size="navbar" className="group-hover:scale-[1.03] transition-transform duration-300" />
+            <EgyptXLogo
+              size="navbar"
+              forceDark={!solidNav}
+              className="group-hover:scale-[1.03] transition-transform duration-300"
+            />
           </Link>
 
           {/* ── CENTER: Clean Minimal Navigation Hierarchy (Zero Emojis) ───── */}
@@ -517,8 +558,9 @@ export default function Navbar() {
 
         </div>
       </div>
+    </header>
 
-      {/* ── MOBILE MENU (Zero Emojis) ────────────────────────────────────────── */}
+      {/* ── MOBILE MENU (Portaled directly inside document.body outside header backdrop-filter) ── */}
       <AnimatePresence>
         {mobileMenuOpen && (
           <motion.div
@@ -526,7 +568,7 @@ export default function Navbar() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.22, ease: 'easeOut' }}
-            className="lg:hidden fixed inset-x-0 top-16 bottom-0 max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain touch-pan-y bg-[#EFE8D8]/98 dark:bg-[#12100C]/98 backdrop-blur-2xl border-t border-black/[0.06] dark:border-[#C5A059]/25 shadow-xl z-40"
+            className="lg:hidden fixed inset-0 z-[9999] pt-16 overflow-y-auto overscroll-contain touch-pan-y bg-[#EFE8D8]/98 dark:bg-[#12100C]/98 backdrop-blur-2xl border-t border-black/[0.06] dark:border-[#C5A059]/25 shadow-xl"
           >
             <div className="max-w-7xl mx-auto px-4 pt-3 pb-24 space-y-3">
               {user && (
@@ -669,6 +711,14 @@ export default function Navbar() {
         targetUrl={targetVrUrl}
         onClose={() => setIsVrLoading(false)}
       />
-    </header>
+    </>
   );
+
+  if (aiGuideOpen) {
+    return null;
+  }
+
+  return mounted && typeof document !== 'undefined'
+    ? createPortal(navbarMarkup, document.body)
+    : navbarMarkup;
 }

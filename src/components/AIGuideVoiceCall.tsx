@@ -3,6 +3,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { normalizeArabicNumbersForSpeech } from '@/lib/arabic-speech';
+import {
+  getBcp47ForLocale,
+  getGuideCallStrings,
+  sanitizeTextForSpeech,
+  selectVoiceForLocale,
+} from '@/lib/guide-voice';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   PhoneOff,
@@ -304,9 +310,18 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
     try {
       const synth = window.speechSynthesis;
       synth.cancel();
-      const utterance = new SpeechSynthesisUtterance((/[\u0600-\u06FF]/.test(text) || getSiteLanguage().startsWith('ar')) ? normalizeArabicNumbersForSpeech(text) : text);
-      const isAr = /[\u0600-\u06FF]/.test(text) || getSiteLanguage().startsWith('ar');
-      utterance.lang = isAr ? 'ar-EG' : 'en-US';
+      const siteLang = getSiteLanguage();
+      const bcp47 = getBcp47ForLocale(siteLang);
+      const plainText = sanitizeTextForSpeech(text);
+      const spokenText = siteLang.startsWith('ar')
+        ? normalizeArabicNumbersForSpeech(plainText)
+        : plainText;
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      utterance.lang = bcp47;
+      const matchedVoice = selectVoiceForLocale(synth, siteLang);
+      if (matchedVoice) {
+        utterance.voice = matchedVoice;
+      }
       utterance.rate = 1.0;
 
       let finished = false;
@@ -316,7 +331,7 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
         try { synth.cancel(); } catch { /* noop */ }
         stopAudio(false);
         onEnd?.();
-      }, Math.min(Math.max(text.length * 90, 3500), 14000));
+      }, Math.min(Math.max(spokenText.length * 90, 3500), 14000));
       const finish = () => {
         if (finished) return;
         finished = true;
@@ -371,8 +386,12 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
-            text: ((/[\u0600-\u06FF]/.test(text) || getSiteLanguage().startsWith('ar')) ? normalizeArabicNumbersForSpeech(text) : text).trim().slice(0, 500),
+            text: ((siteLang) => {
+              const cleaned = sanitizeTextForSpeech(text);
+              return siteLang.startsWith('ar') ? normalizeArabicNumbersForSpeech(cleaned) : cleaned;
+            })(getSiteLanguage()).trim().slice(0, 500),
             voiceId: selectedVoiceRef.current,
+            locale: getSiteLanguage(),
           }),
         });
 
@@ -503,7 +522,7 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
-          body: JSON.stringify({ image: base64Img, language: siteLang }),
+          body: JSON.stringify({ image: base64Img, language: siteLang, locale: siteLang }),
         });
 
         if (!res.ok) throw new Error('Analysis request failed');
@@ -580,6 +599,7 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
             messages: messagesPayload,
             context: monumentCtx,
             language: siteLang,
+            locale: siteLang,
             stream: true,
           }),
         });
@@ -952,15 +972,7 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
     recognition.interimResults = false;
 
     const siteLang = getSiteLanguage();
-    recognition.lang = siteLang.startsWith('ar')
-      ? 'ar-EG'
-      : siteLang.startsWith('fr')
-        ? 'fr-FR'
-        : siteLang.startsWith('de')
-          ? 'de-DE'
-          : siteLang.startsWith('es')
-            ? 'es-ES'
-            : 'en-US';
+    recognition.lang = getBcp47ForLocale(siteLang);
 
     recognition.onresult = (event: any) => {
       if (isSpeakingRef.current || isMutedRef.current) return;
@@ -1005,6 +1017,22 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
     };
   }, [isOpen, getSiteLanguage, handleUserSpeech]);
 
+  // Sync global AI Guide overlay state so the top Navbar hides while call is active
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isOpen) {
+      document.body.setAttribute('data-ai-guide-open', 'true');
+      window.dispatchEvent(new CustomEvent('egyptx:ai-guide-state', { detail: { open: true } }));
+    } else {
+      document.body.removeAttribute('data-ai-guide-open');
+      window.dispatchEvent(new CustomEvent('egyptx:ai-guide-state', { detail: { open: false } }));
+    }
+    return () => {
+      document.body.removeAttribute('data-ai-guide-open');
+      window.dispatchEvent(new CustomEvent('egyptx:ai-guide-state', { detail: { open: false } }));
+    };
+  }, [isOpen]);
+
   // Initialize Call & ElevenLabs Greeting
   useEffect(() => {
     if (isOpen) {
@@ -1018,16 +1046,9 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
       // Open camera automatically
       startCamera(facingMode);
 
-      // Greeting in detected language
+      // Greeting in active site language (all 9 locales)
       const siteLang = getSiteLanguage();
-      let welcome = '';
-      if (siteLang.startsWith('ar')) {
-        welcome = 'أهلاً بك! أنا مرشدك الذكي من EgyptX. وجّه الكاميرا نحو أي أثر أو قل "صور"، وتحدث معي بحرية.';
-      } else if (siteLang.startsWith('fr')) {
-        welcome = "Bonjour ! Je suis votre guide IA EgyptX. Pointez votre caméra vers un monument ou dites \"photo\", et posez-moi vos questions.";
-      } else {
-        welcome = "Hello! I'm your EgyptX AI Guide. Point your camera at any monument or say \"photo\", and feel free to talk with me.";
-      }
+      const welcome = getGuideCallStrings(siteLang).greeting;
 
       setAiSpeechText(welcome);
 
@@ -1077,7 +1098,9 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
     return `${mins.toString().padStart(2, '0')}:${remainder.toString().padStart(2, '0')}`;
   };
 
-  const isRTL = getSiteLanguage().startsWith('ar');
+  const activeSiteLocale = getSiteLanguage();
+  const isRTL = activeSiteLocale.startsWith('ar');
+  const callUi = getGuideCallStrings(activeSiteLocale);
 
   if (!isOpen) return null;
 
@@ -1087,7 +1110,7 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[100] bg-[#030712] text-white flex flex-col justify-between overflow-hidden font-sans select-none"
+        className="fixed inset-0 z-[10000] bg-[#030712] text-white flex flex-col justify-between overflow-hidden font-sans select-none"
       >
         {/* Hidden Canvas for Frame Capture */}
         <canvas ref={canvasRef} className="hidden" />
@@ -1361,35 +1384,35 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
             )}
           </div>
 
-          {/* Quick Voice Command Suggestion Chips */}
+          {/* Quick Voice Command Suggestion Chips (Localized All 9 Locales) */}
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             <button
-              onClick={() => handleUserSpeech(isRTL ? 'صور' : 'take photo')}
+              onClick={() => analyzeCurrentFrame('command')}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-[#C9A84C]/20 border border-white/10 hover:border-[#C9A84C]/60 text-xs text-white/80 hover:text-[#E2CB85] transition-all cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5 text-[#C9A84C]" />
-              <span>{isRTL ? '"صور"' : '"Take Photo"'}</span>
+              <span>&ldquo;{callUi.takePhoto}&rdquo;</span>
             </button>
             <button
-              onClick={() => handleUserSpeech(isRTL ? 'اشرح' : 'explain')}
+              onClick={() => handleExplainCommand()}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-[#C9A84C]/20 border border-white/10 hover:border-[#C9A84C]/60 text-xs text-white/80 hover:text-[#E2CB85] transition-all cursor-pointer"
             >
               <BookOpen className="w-3.5 h-3.5 text-[#C9A84C]" />
-              <span>{isRTL ? '"اشرح لي"' : '"Explain"'}</span>
+              <span>&ldquo;{callUi.explain}&rdquo;</span>
             </button>
             <button
-              onClick={() => handleUserSpeech(isRTL ? 'ترجم' : 'translate')}
+              onClick={() => handleTranslateCommand()}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-[#C9A84C]/20 border border-white/10 hover:border-[#C9A84C]/60 text-xs text-white/80 hover:text-[#E2CB85] transition-all cursor-pointer"
             >
               <Languages className="w-3.5 h-3.5 text-[#C9A84C]" />
-              <span>{isRTL ? '"ترجم"' : '"Translate"'}</span>
+              <span>&ldquo;{callUi.translate}&rdquo;</span>
             </button>
             <button
-              onClick={() => handleUserSpeech(isRTL ? 'انهي المكالمه' : 'end call')}
+              onClick={() => endCall()}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-red-500/20 border border-white/10 hover:border-red-500/40 text-xs text-white/70 hover:text-red-300 transition-all cursor-pointer"
             >
               <PhoneOff className="w-3.5 h-3.5 text-red-400" />
-              <span>{isRTL ? '"انهي المكالمة"' : '"End Call"'}</span>
+              <span>&ldquo;{callUi.endCall}&rdquo;</span>
             </button>
           </div>
         </div>
@@ -1410,10 +1433,10 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
               <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-[#071220]/90">
                 <CameraOff className="w-8 h-8 text-[#C9A84C]/60 mb-2" />
                 <p className="text-[11px] font-medium text-white/80">
-                  {isRTL ? 'الوضع الصوتي فقط' : 'Voice-Only Mode'}
+                  {callUi.voiceOnly}
                 </p>
                 <span className="text-[9px] text-[#C9A84C] mt-1 font-mono">
-                  {isRTL ? 'مكالمة نشطة' : 'Active Audio'}
+                  {callUi.activeAudio}
                 </span>
               </div>
             )}
@@ -1428,10 +1451,10 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
                 type="button"
                 onClick={() => setIsVideoPreviewHidden(true)}
                 className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/75 hover:bg-black/95 text-white/90 hover:text-[#FFD27A] border border-white/20 text-[10px] font-medium transition-colors cursor-pointer"
-                title={isRTL ? 'إخفاء الكاميرا' : 'Hide Camera'}
+                title={callUi.hide}
               >
                 <ChevronDown className="w-3 h-3" />
-                <span className="hidden sm:inline">{isRTL ? 'إخفاء' : 'Hide'}</span>
+                <span className="hidden sm:inline">{callUi.hide}</span>
               </button>
             </div>
 
@@ -1492,7 +1515,7 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
               className="absolute bottom-28 right-4 sm:bottom-28 sm:right-8 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#120C07]/95 hover:bg-[#21170D] text-[#FFD27A] border border-[#C9A84C]/60 shadow-[0_6px_20px_rgba(0,0,0,0.65)] text-xs font-semibold transition-colors cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5" />
-              <span>{isRTL ? 'إظهار الفيديو' : 'Show Video'}</span>
+              <span>{callUi.showVideo}</span>
             </motion.button>
           )}
         </AnimatePresence>
@@ -1518,7 +1541,7 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
                       setManualInput('');
                     }
                   }}
-                  placeholder={isRTL ? 'اكتب سؤالك هنا...' : 'Type your question...'}
+                  placeholder={callUi.typeQuestion}
                   className="flex-1 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#C9A84C]"
                 />
                 <button
@@ -1568,7 +1591,7 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
                 type="button"
                 onClick={() => stopAudio(true)}
                 className="p-3.5 sm:p-4 rounded-full bg-red-600/90 hover:bg-red-600 border border-red-400 text-white shadow-[0_0_20px_rgba(239,68,68,0.7)] animate-pulse hover:scale-105 active:scale-95 transition-all cursor-pointer"
-                title={isRTL ? 'إيقاف الكلام فوري' : 'Stop AI speech'}
+                title={callUi.stopSpeaking}
               >
                 <Square className="w-5 h-5 fill-white" />
               </button>
@@ -1579,7 +1602,7 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
               <button
                 onClick={() => analyzeCurrentFrame('command')}
                 className="p-3.5 sm:p-4 rounded-full bg-[#C9A84C]/20 hover:bg-[#C9A84C]/35 border border-[#C9A84C] text-[#E2CB85] shadow-[0_0_15px_rgba(201,168,76,0.3)] hover:scale-105 active:scale-95 transition-all cursor-pointer"
-                title="Take Photo Now"
+                title={callUi.takePhoto}
               >
                 <Camera className="w-5 h-5" />
               </button>
@@ -1589,7 +1612,7 @@ export default function AIGuideVoiceCall({ isOpen, onClose }: AIGuideVoiceCallPr
             <button
               onClick={endCall}
               className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-[0_0_30px_rgba(239,68,68,0.7)] hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer"
-              title="End Call"
+              title={callUi.endCall}
             >
               <PhoneOff className="w-6 h-6 sm:w-7 sm:h-7" />
             </button>

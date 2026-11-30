@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  formatPreciseDistance,
+  haversineMeters,
+  isValidLatLng,
+} from '@/lib/geo-distance';
 
 interface LatLngPoint {
   lat: number;
@@ -78,17 +83,22 @@ function formatTime(isoString?: string): string {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { origin, destination, language = 'en' } = body;
+    const { origin, destination, destinationCoords, language = 'en' } = body;
 
-    // Validation
-    if (!origin || typeof origin.lat !== 'number' || typeof origin.lng !== 'number') {
+    // Validation (enforce real [lat, lng] bounds)
+    if (!isValidLatLng(origin)) {
       return NextResponse.json(
-        { error: 'Valid origin coordinates (lat, lng) are required.' },
+        { error: 'Valid origin coordinates (lat in [-90,90], lng in [-180,180]) are required.' },
         { status: 400 }
       );
     }
 
-    if (!destination || typeof destination !== 'string' || destination.trim().length === 0) {
+    const hasExactDestCoords = isValidLatLng(destinationCoords);
+
+    if (
+      (!destination || typeof destination !== 'string' || destination.trim().length === 0) &&
+      !hasExactDestCoords
+    ) {
       return NextResponse.json(
         { error: 'A destination name or address is required.' },
         { status: 400 }
@@ -108,7 +118,7 @@ export async function POST(req: NextRequest) {
     }
 
     const originStr = `${origin.lat},${origin.lng}`;
-    const cleanDest = destination.trim();
+    const cleanDest = String(destination || `${destinationCoords.lat},${destinationCoords.lng}`).trim();
 
     // Mapping mode to Google Routes API (v2:computeRoutes) TravelMode enum
     const modeMap: Record<'transit' | 'driving' | 'walking', 'TRANSIT' | 'DRIVE' | 'WALK'> = {
@@ -131,9 +141,18 @@ export async function POST(req: NextRequest) {
             }
           }
         },
-        destination: {
-          address: cleanDest
-        },
+        destination: hasExactDestCoords
+          ? {
+              location: {
+                latLng: {
+                  latitude: destinationCoords.lat,
+                  longitude: destinationCoords.lng
+                }
+              }
+            }
+          : {
+              address: cleanDest
+            },
         travelMode,
         languageCode: language,
         regionCode: 'eg'
@@ -283,8 +302,25 @@ export async function POST(req: NextRequest) {
       fetchRoutesForMode('walking')
     ]);
 
+    const resolvedDestPoint =
+      hasExactDestCoords
+        ? destinationCoords
+        : transitRoute.destinationCoords || drivingRoute.destinationCoords || walkingRoute.destinationCoords;
+
+    const directDistanceMeters = isValidLatLng(resolvedDestPoint)
+      ? Math.round(haversineMeters(origin, resolvedDestPoint))
+      : undefined;
+    const directDistanceText =
+      typeof directDistanceMeters === 'number'
+        ? formatPreciseDistance(directDistanceMeters, language)
+        : undefined;
+
+    const destParam = isValidLatLng(resolvedDestPoint)
+      ? `${resolvedDestPoint.lat},${resolvedDestPoint.lng}`
+      : cleanDest;
+
     // Universal Google Maps deep link for immediate live GPS navigation
-    const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(originStr)}&destination=${encodeURIComponent(cleanDest)}`;
+    const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(originStr)}&destination=${encodeURIComponent(destParam)}`;
 
     return NextResponse.json({
       success: true,
@@ -293,6 +329,9 @@ export async function POST(req: NextRequest) {
         lng: origin.lng
       },
       destination: cleanDest,
+      destinationCoords: isValidLatLng(resolvedDestPoint) ? resolvedDestPoint : undefined,
+      directDistanceMeters,
+      directDistanceText,
       modes: {
         transit: transitRoute,
         driving: drivingRoute,

@@ -706,15 +706,19 @@ export default function KidsInteractiveStorybook() {
     setIsAudioLoading(true);
 
     try {
-      // 1. ISOLATED ELEVENLABS API CALL (Voice ID: n7Wi4g1bhpw4Bs8HK5ph, model: eleven_multilingual_v2)
-      const res = await fetch('/api/kids-story-tts', {
+      // 1. ElevenLabs HD Storyteller via /api/tts (Kids Mode exclusive voice, eleven_multilingual_v2)
+      const res = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: textToRead,
-          voiceId: 'n7Wi4g1bhpw4Bs8HK5ph',
-          modelId: 'eleven_multilingual_v2',
-          lang: activeStoryLang,
+          voiceId: 'IR4Yywb88oVWHqzWLjAs',
+          locale: activeStoryLang,
+          voiceSettings: {
+            stability: 0.45,
+            similarity_boost: 0.78,
+            style: 0.35,
+          },
         }),
       });
 
@@ -722,7 +726,15 @@ export default function KidsInteractiveStorybook() {
         throw new Error(`ElevenLabs TTS HTTP ${res.status}`);
       }
 
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('audio')) {
+        throw new Error('Expected audio stream from /api/tts');
+      }
+
       const audioBlob = await res.blob();
+      if (!audioBlob || audioBlob.size === 0) {
+        throw new Error('Empty audio stream returned');
+      }
       if (audioBlobUrlRef.current) {
         URL.revokeObjectURL(audioBlobUrlRef.current);
       }

@@ -7,6 +7,501 @@
  * STRICTLY NO POSTER GRAPHICS.
  */
 
+export type ItineraryCityKey =
+  | 'Cairo'
+  | 'Giza'
+  | 'Luxor'
+  | 'Aswan'
+  | 'Alexandria'
+  | 'Sharm El Sheikh'
+  | 'Hurghada'
+  | 'Marsa Matrouh'
+  | 'Siwa'
+  | 'Dahab'
+  | 'Fayoum';
+
+export type ItineraryCategoryKey =
+  | 'historical'
+  | 'culture'
+  | 'relaxation'
+  | 'adventure'
+  | 'culinary';
+
+const IMAGE_BLACKLIST_REGEX =
+  /ambassador|avatar|icon|logo|king|charles|artisan|portrait|team|user|badge|profile|sponsor/i;
+
+export function isBlacklistedImageUrl(url: string = ''): boolean {
+  return !url || IMAGE_BLACKLIST_REGEX.test(url);
+}
+
+export const ITINERARY_ACTIVITY_IMAGES: Record<
+  ItineraryCityKey,
+  Record<ItineraryCategoryKey, string[]>
+> = {
+  Cairo: {
+    historical: [
+      '/images/Citadel of Saladin.jpg',
+      '/images/Mosque of Muhammad Ali.jpg',
+      '/images/Al-Azhar Mosque.webp',
+      '/images/Ibn Tulun Mosque.webp',
+      '/images/Sultan Hassan Mosque.webp',
+      '/images/Hanging Church (El Muallaqa).jpeg',
+      '/images/Amr ibn al-As Mosque.jpg',
+      '/images/Al-Rifa\'i Mosque.jpg',
+      '/images/Ben Ezra Synagogue.jpeg',
+    ],
+    culture: [
+      '/images/Egyptian Museum (Tahrir).jpg',
+      '/images/Egyptian Museum Cairo.webp',
+      '/images/Museum of Islamic Art (Cairo).jpg',
+      '/images/Coptic Museum.jpg',
+      '/images/Bayt Al-Suhaymi.webp',
+      '/images/Manial Palace Museum.jpg',
+      '/images/Gayer-Anderson Museum.jpg',
+    ],
+    relaxation: [
+      '/images/Al-Azhar Park.webp',
+      '/images/Cairo Tower (Borg El Qahira).jpg',
+      '/images/Qasr El Nil Bridge.jpg',
+      '/destinations/cairo.jpg',
+    ],
+    adventure: [
+      '/images/Khan el-Khalili Bazaar.jpg',
+      '/cairo.jpg',
+      '/destinations/cairo.jpg',
+    ],
+    culinary: [
+      '/images/Khan el-Khalili Bazaar.jpg',
+      '/images/Al-Azhar Park.webp',
+      '/images/Bayt Al-Suhaymi.webp',
+    ],
+  },
+  Giza: {
+    historical: [
+      '/images/Great Pyramid of Giza.jpg',
+      '/images/Saqqara Step Pyramid.jpg',
+      '/saqqara.jpg',
+      '/sphinx.jpg',
+    ],
+    culture: [
+      '/images/Grand Egyptian Museum.jpg',
+      '/gem.jpg',
+      '/destinations/giza.jpg',
+      '/mummies.jpg',
+    ],
+    relaxation: [
+      '/images/giza.jpg',
+      '/sphinx-puzzle.jpg',
+    ],
+    adventure: [
+      '/giza-puzzle.jpg',
+      '/saqqara.jpg',
+    ],
+    culinary: [
+      '/images/giza.jpg',
+      '/destinations/giza.jpg',
+    ],
+  },
+  Luxor: {
+    historical: [
+      '/images/Karnak Temple.jpeg',
+      '/images/Luxor Temple.jpg',
+      '/karnak-puzzle.jpg',
+    ],
+    culture: [
+      '/luxor-majestic-temple.png',
+      '/images/luxor.jpg',
+      '/destinations/luxor.jpg',
+    ],
+    relaxation: [
+      '/destinations/luxor.jpg',
+      '/luxor-majestic-temple.png',
+    ],
+    adventure: [
+      '/destinations/qena.jpg',
+      '/images/Karnak Temple.jpeg',
+    ],
+    culinary: [
+      '/images/luxor.jpg',
+      '/destinations/luxor.jpg',
+    ],
+  },
+  Aswan: {
+    historical: [
+      '/images/Philae Temple.jpeg',
+      '/images/Abu Simbel Temples.jpg',
+      '/destinations/sohag.jpg',
+    ],
+    culture: [
+      '/images/aswan.jpg',
+      '/destinations/aswan.jpg',
+    ],
+    relaxation: [
+      '/aswan-nile-felucca.png',
+      '/images/aswan.jpg',
+    ],
+    adventure: [
+      '/images/Philae Temple.jpeg',
+      '/destinations/aswan.jpg',
+    ],
+    culinary: [
+      '/aswan-nile-felucca.png',
+      '/destinations/aswan.jpg',
+    ],
+  },
+  Alexandria: {
+    historical: [
+      '/destinations/alexandria.jpg',
+      '/alex.jpg',
+    ],
+    culture: [
+      '/images/Alexandria Library.webp',
+      '/destinations/port-said.jpg',
+    ],
+    relaxation: [
+      '/alamein.jpg',
+      '/destinations/north-coast.jpg',
+    ],
+    adventure: [
+      '/destinations/alexandria.jpg',
+      '/destinations/port-said.jpg',
+    ],
+    culinary: [
+      '/alex.jpg',
+      '/destinations/alexandria.jpg',
+    ],
+  },
+  'Sharm El Sheikh': {
+    historical: [
+      '/images/Saint Catherine Monastery.jpg',
+      '/catherine.jpg',
+    ],
+    culture: [
+      '/images/Sharm El Sheikh.jpg',
+      '/destinations/sharm-el-sheikh.jpg',
+    ],
+    relaxation: [
+      '/images/Ras Mohammed.jpg',
+      '/images/ras-mohammed.jpg',
+    ],
+    adventure: [
+      '/images/Ras Mohammeddd.jpg',
+      '/images/Ras Mohammed.jpg',
+    ],
+    culinary: [
+      '/images/Sharm El Sheikh.jpg',
+      '/destinations/sharm-el-sheikh.jpg',
+    ],
+  },
+  Hurghada: {
+    historical: [
+      '/images/Red Sea Coast Hurghada.jpg',
+      '/destinations/suez.jpg',
+    ],
+    culture: [
+      '/destinations/hurghada.jpg',
+      '/images/hurghada.jpg',
+    ],
+    relaxation: [
+      '/hurghada-red-sea-reef.png',
+      '/images/Red Sea Coast Hurghada.jpg',
+    ],
+    adventure: [
+      '/hurghada-red-sea-reef.png',
+      '/images/hurghada.jpg',
+    ],
+    culinary: [
+      '/destinations/hurghada.jpg',
+      '/images/Red Sea Coast Hurghada.jpg',
+    ],
+  },
+  'Marsa Matrouh': {
+    historical: [
+      '/alamein.jpg',
+      '/destinations/marsa-matrouh.jpg',
+    ],
+    culture: [
+      '/destinations/north-coast.jpg',
+      '/destinations/alexandria.jpg',
+    ],
+    relaxation: [
+      '/destinations/marsa-matrouh.jpg',
+      '/destinations/north-coast.jpg',
+    ],
+    adventure: [
+      '/destinations/marsa-matrouh.jpg',
+      '/alamein.jpg',
+    ],
+    culinary: [
+      '/destinations/north-coast.jpg',
+      '/destinations/marsa-matrouh.jpg',
+    ],
+  },
+  Siwa: {
+    historical: [
+      '/images/Siwa Oasis.jpg',
+      '/destinations/siwa-oasis.jpg',
+    ],
+    culture: [
+      '/hidden-siwa-oasis.png',
+      '/images/Fantasy-Island-egypt-siwaa-oasis.jpg',
+    ],
+    relaxation: [
+      '/images/Siwa-Oasis-at-golden-hour.png',
+      '/siwa-magic-springs.png',
+      '/images/Siwa Oasisss.jpg',
+    ],
+    adventure: [
+      '/images/White Desert.jpg',
+      '/images/White Desertt.jpg',
+      '/images/White Deserttt.webp',
+    ],
+    culinary: [
+      '/images/Siwa Oasis.jpg',
+      '/hidden-siwa-oasis.png',
+    ],
+  },
+  Dahab: {
+    historical: [
+      '/images/Saint Catherine Monastery.jpg',
+      '/destinations/nuweiba.jpg',
+    ],
+    culture: [
+      '/destinations/dahab.jpg',
+      '/catherine.jpg',
+    ],
+    relaxation: [
+      '/destinations/dahab.jpg',
+      '/destinations/nuweiba.jpg',
+    ],
+    adventure: [
+      '/destinations/nuweiba.jpg',
+      '/catherine.jpg',
+    ],
+    culinary: [
+      '/destinations/dahab.jpg',
+      '/images/Ras Mohammed.jpg',
+    ],
+  },
+  Fayoum: {
+    historical: [
+      '/images/Wadi El Hitan.jpeg',
+      '/images/Wadi El Hitann.jpg',
+      '/images/Wadi El Hitannn.webp',
+    ],
+    culture: [
+      '/images/Fayoum Oasis.jpg',
+      '/images/Fayoum Oasisss.jpg',
+    ],
+    relaxation: [
+      '/fayoum-wadi-waterfalls.png',
+      '/hidden-fayoum-oasis.png',
+    ],
+    adventure: [
+      '/images/fayoum.jpg',
+      '/destinations/fayoum.jpg',
+      '/images/Wadi El Hitan.jpeg',
+    ],
+    culinary: [
+      '/images/Fayoum Oasis.jpg',
+      '/fayoum-wadi-waterfalls.png',
+    ],
+  },
+};
+
+const EXACT_LANDMARK_LOCAL_PHOTOS: Array<{ keywords: string[]; url: string }> = [
+  { keywords: ['grand egyptian museum', 'gem'], url: '/images/Grand Egyptian Museum.jpg' },
+  { keywords: ['great pyramid', 'giza pyramid', 'sphinx', 'khufu'], url: '/images/Great Pyramid of Giza.jpg' },
+  { keywords: ['saqqara', 'step pyramid'], url: '/images/Saqqara Step Pyramid.jpg' },
+  { keywords: ['egyptian museum', 'tahrir'], url: '/images/Egyptian Museum (Tahrir).jpg' },
+  { keywords: ['khan el-khalili', 'khan el khalili'], url: '/images/Khan el-Khalili Bazaar.jpg' },
+  { keywords: ['citadel of saladin', 'saladin citadel'], url: '/images/Citadel of Saladin.jpg' },
+  { keywords: ['muhammad ali', 'mohamed ali mosque'], url: '/images/Mosque of Muhammad Ali.jpg' },
+  { keywords: ['al-azhar park', 'azhar park'], url: '/images/Al-Azhar Park.webp' },
+  { keywords: ['al-azhar mosque', 'azhar mosque'], url: '/images/Al-Azhar Mosque.webp' },
+  { keywords: ['ibn tulun'], url: '/images/Ibn Tulun Mosque.webp' },
+  { keywords: ['sultan hassan'], url: '/images/Sultan Hassan Mosque.webp' },
+  { keywords: ['cairo tower'], url: '/images/Cairo Tower (Borg El Qahira).jpg' },
+  { keywords: ['hanging church', 'muallaqa'], url: '/images/Hanging Church (El Muallaqa).jpeg' },
+  { keywords: ['coptic museum'], url: '/images/Coptic Museum.jpg' },
+  { keywords: ['suhaymi', 'muizz'], url: '/images/Bayt Al-Suhaymi.webp' },
+  { keywords: ['manial palace'], url: '/images/Manial Palace Museum.jpg' },
+  { keywords: ['islamic art'], url: '/images/Museum of Islamic Art (Cairo).jpg' },
+  { keywords: ['gayer-anderson', 'gayer anderson'], url: '/images/Gayer-Anderson Museum.jpg' },
+  { keywords: ['amr ibn al-as'], url: '/images/Amr ibn al-As Mosque.jpg' },
+  { keywords: ['ben ezra'], url: '/images/Ben Ezra Synagogue.jpeg' },
+  { keywords: ['karnak'], url: '/images/Karnak Temple.jpeg' },
+  { keywords: ['luxor temple'], url: '/images/Luxor Temple.jpg' },
+  { keywords: ['hatshepsut', 'ramesseum', 'west bank', 'luxor'], url: '/luxor-majestic-temple.png' },
+  { keywords: ['philae'], url: '/images/Philae Temple.jpeg' },
+  { keywords: ['abu simbel'], url: '/images/Abu Simbel Temples.jpg' },
+  { keywords: ['bibliotheca alexandrina', 'library of alexandria'], url: '/images/Alexandria Library.webp' },
+  { keywords: ['ras mohammed', 'ras muhammad'], url: '/images/Ras Mohammed.jpg' },
+  { keywords: ['saint catherine', 'mount sinai'], url: '/images/Saint Catherine Monastery.jpg' },
+  { keywords: ['wadi el hitan', 'wadi al-hitan'], url: '/images/Wadi El Hitan.jpeg' },
+  { keywords: ['wadi el rayan', 'magic lake', 'fayoum', 'tunis village'], url: '/fayoum-wadi-waterfalls.png' },
+  { keywords: ['white desert'], url: '/images/White Desert.jpg' },
+  { keywords: ['shali fortress', 'salt lake', 'siwa'], url: '/images/Siwa Oasis.jpg' },
+  { keywords: ['felucca', 'nile cruise'], url: '/aswan-nile-felucca.png' },
+];
+
+export function normalizeItineraryCity(rawCity: string = ''): ItineraryCityKey {
+  const lower = rawCity.toLowerCase();
+  if (lower.includes('fayoum') || lower.includes('فيوم') || lower.includes('wadi el rayan') || lower.includes('wadi el hitan') || lower.includes('tunis village')) return 'Fayoum';
+  if (lower.includes('giza') || lower.includes('جيزة') || lower.includes('saqqara')) return 'Giza';
+  if (lower.includes('luxor') || lower.includes('أقصر') || lower.includes('اقصر') || lower.includes('karnak') || lower.includes('qena')) return 'Luxor';
+  if (lower.includes('aswan') || lower.includes('أسوان') || lower.includes('اسوان') || lower.includes('abu simbel') || lower.includes('sohag')) return 'Aswan';
+  if (lower.includes('matrouh') || lower.includes('مطروح') || lower.includes('ageeba') || lower.includes('north coast')) return 'Marsa Matrouh';
+  if (lower.includes('alex') || lower.includes('إسكندر') || lower.includes('اسكندر') || lower.includes('alamein')) return 'Alexandria';
+  if (lower.includes('sharm') || lower.includes('شرم') || lower.includes('catherine')) return 'Sharm El Sheikh';
+  if (lower.includes('hurghada') || lower.includes('غردق') || lower.includes('gouna')) return 'Hurghada';
+  if (lower.includes('siwa') || lower.includes('سيوة') || lower.includes('white desert')) return 'Siwa';
+  if (lower.includes('dahab') || lower.includes('دهب') || lower.includes('nuweiba') || lower.includes('نويبع')) return 'Dahab';
+  return 'Cairo';
+}
+
+export function normalizeItineraryCategory(
+  rawCategory: string = '',
+  title: string = '',
+  description: string = ''
+): ItineraryCategoryKey {
+  const combined = `${rawCategory} ${title} ${description}`.toLowerCase();
+  if (
+    ['food', 'dinner', 'lunch', 'breakfast', 'dining', 'culinary', 'restaurant', 'cafe', 'kitchen', 'feast', 'koshary', 'طعام', 'مطعم', 'عشاء', 'غداء', 'إفطار'].some((k) =>
+      combined.includes(k)
+    )
+  ) {
+    return 'culinary';
+  }
+  if (
+    ['desert', 'safari', 'dune', 'diving', 'snorkeling', 'reef', 'balloon', 'quad', 'hike', 'canyon', 'adventure', 'souk', 'bazaar', 'market', 'سفاري', 'غوص', 'مغامر', 'سوق'].some((k) =>
+      combined.includes(k)
+    )
+  ) {
+    return 'adventure';
+  }
+  if (
+    ['sunset', 'felucca', 'cruise', 'park', 'beach', 'relax', 'corniche', 'promenade', 'walk', 'spa', 'bay', 'nile ride', 'استرخاء', 'شاطئ', 'غروب', 'نيل', 'فلوكة'].some((k) =>
+      combined.includes(k)
+    )
+  ) {
+    return 'relaxation';
+  }
+  if (
+    ['museum', 'library', 'art', 'palace', 'culture', 'coptic', 'heritage', 'house', 'متحف', 'مكتبة', 'ثقاف', 'قصر'].some((k) =>
+      combined.includes(k)
+    )
+  ) {
+    return 'culture';
+  }
+  return 'historical';
+}
+
+export function getCityCategorySafeFallback(
+  city?: string,
+  category?: string,
+  title: string = ''
+): string {
+  const cityKey = normalizeItineraryCity(`${city || ''} ${title}`);
+  const catKey = normalizeItineraryCategory(category, title);
+  const pool = ITINERARY_ACTIVITY_IMAGES[cityKey][catKey];
+  const safeFromPool = pool.find((u) => !isBlacklistedImageUrl(u));
+  if (safeFromPool) return safeFromPool;
+
+  if (cityKey === 'Hurghada' || cityKey === 'Sharm El Sheikh' || cityKey === 'Dahab') {
+    return '/hurghada-red-sea-reef.png';
+  }
+  if (cityKey === 'Marsa Matrouh' || cityKey === 'Alexandria') {
+    return '/destinations/alexandria.jpg';
+  }
+  if (cityKey === 'Fayoum') {
+    return '/fayoum-wadi-waterfalls.png';
+  }
+  if (cityKey === 'Siwa') {
+    return '/images/Siwa Oasis.jpg';
+  }
+  if (cityKey === 'Luxor') {
+    return '/images/Karnak Temple.jpeg';
+  }
+  if (cityKey === 'Aswan') {
+    return '/images/Philae Temple.jpeg';
+  }
+  if (cityKey === 'Giza') {
+    return '/images/Great Pyramid of Giza.jpg';
+  }
+  return '/images/Citadel of Saladin.jpg';
+}
+
+export function pickUniqueItineraryImage(params: {
+  city?: string;
+  category?: string;
+  title?: string;
+  description?: string;
+  exactLandmarkName?: string;
+  usedImages: Set<string>;
+}): string {
+  const { city = 'Cairo', category = '', title = '', description = '', exactLandmarkName = '', usedImages } = params;
+  const searchBlob = `${exactLandmarkName} ${title} ${description}`.toLowerCase();
+
+  // 1. Exact landmark photo match if unused and safe
+  for (const item of EXACT_LANDMARK_LOCAL_PHOTOS) {
+    if (
+      item.keywords.some((kw) => searchBlob.includes(kw)) &&
+      !isBlacklistedImageUrl(item.url) &&
+      !usedImages.has(item.url)
+    ) {
+      usedImages.add(item.url);
+      return item.url;
+    }
+  }
+
+  // 2. City + Category pool (unused & safe only)
+  const cityKey = normalizeItineraryCity(`${city} ${exactLandmarkName} ${title}`);
+  const catKey = normalizeItineraryCategory(category, title, description);
+  const cityPools = ITINERARY_ACTIVITY_IMAGES[cityKey];
+
+  for (const url of cityPools[catKey]) {
+    if (!isBlacklistedImageUrl(url) && !usedImages.has(url)) {
+      usedImages.add(url);
+      return url;
+    }
+  }
+
+  // 3. Other categories within the exact same city
+  for (const catUrls of Object.values(cityPools)) {
+    for (const url of catUrls) {
+      if (!isBlacklistedImageUrl(url) && !usedImages.has(url)) {
+        usedImages.add(url);
+        return url;
+      }
+    }
+  }
+
+  // 4. Same category across other Egyptian cities
+  for (const otherCity of Object.values(ITINERARY_ACTIVITY_IMAGES)) {
+    for (const url of otherCity[catKey]) {
+      if (!isBlacklistedImageUrl(url) && !usedImages.has(url)) {
+        usedImages.add(url);
+        return url;
+      }
+    }
+  }
+
+  // 5. Global curated pool sweep
+  for (const otherCity of Object.values(ITINERARY_ACTIVITY_IMAGES)) {
+    for (const catUrls of Object.values(otherCity)) {
+      for (const url of catUrls) {
+        if (!isBlacklistedImageUrl(url) && !usedImages.has(url)) {
+          usedImages.add(url);
+          return url;
+        }
+      }
+    }
+  }
+
+  return getCityCategorySafeFallback(city, category, title);
+}
+
 export interface PlannerImageCategory {
   category: string;
   keywords: string[];
@@ -96,7 +591,7 @@ export const PLANNER_IMAGE_MAPPINGS: PlannerImageCategory[] = [
  * Real-Photo Fallback: Guaranteed working high-resolution photo of Egypt
  * (COMPLETELY REPLACES ANY POSTER GRAPHIC OR BROKEN URL)
  */
-export const PLANNER_FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1539768942893-daf53e448371?auto=format&fit=crop&w=800&q=80';
+export const PLANNER_FALLBACK_IMAGE = '/cairo.jpg';
 
 /**
  * Real local photo fallback (Aswan Nile photo) for offline resilience - NEVER a poster graphic

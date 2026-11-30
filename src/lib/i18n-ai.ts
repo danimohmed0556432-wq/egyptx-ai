@@ -1,4 +1,4 @@
-export type SupportedLocale = 'en' | 'ar' | 'fr' | 'de' | 'it' | 'es' | 'zh' | 'ru';
+export type SupportedLocale = 'en' | 'ar' | 'fr' | 'de' | 'it' | 'es' | 'zh' | 'ja' | 'ru';
 
 export const SUPPORTED_LOCALES: SupportedLocale[] = [
   'en',
@@ -8,6 +8,7 @@ export const SUPPORTED_LOCALES: SupportedLocale[] = [
   'it',
   'es',
   'zh',
+  'ja',
   'ru',
 ];
 
@@ -53,6 +54,12 @@ const LANGUAGE_META: Record<SupportedLocale, { name: string; nativeName: string;
     directive:
       'Write ALL descriptive text, titles, explanations, tips, and recommendations in natural, idiomatic Simplified Chinese using accurate Chinese Egyptological and tourism terminology (e.g., "新王国时期，第十八王朝", "大埃及博物馆").',
   },
+  ja: {
+    name: 'Japanese',
+    nativeName: '日本語',
+    directive:
+      'Write ALL descriptive text, titles, explanations, tips, and recommendations in natural, idiomatic Japanese using accurate Japanese Egyptological and tourism terminology (e.g., "新王国時代・第18王朝", "大エジプト博物館").',
+  },
   ru: {
     name: 'Russian',
     nativeName: 'Русский',
@@ -76,4 +83,9 @@ export function buildJsonLanguageInstruction(input?: string | null): string {
   return `OUTPUT LANGUAGE REQUIREMENT (${name} / "${locale}"):
 - ${directive}
 - CRITICAL: Keep ALL JSON property keys in English exactly as specified in the schema. ONLY translate the JSON string values into ${name}.`;
+}
+
+export function buildStrictSingleLanguageInstruction(input?: string | null): string {
+  const { locale, name, directive } = getLanguageMeta(input);
+  return `Respond EXCLUSIVELY in the user's selected site language (${name} / "${locale}"). Never mix English, French, German, Arabic, or other languages into the response unless translating a proper noun requested by the user. Write naturally, fluently, and idiomatically as a native expert Egyptologist guide. ${directive}`;
 }
